@@ -1,11 +1,14 @@
 import type { Mistake } from './analyze';
+import type { LevelState } from './training';
 
 export interface Profile {
   username: string;
   chesscomRating: number;
   puzzleRating: number;
-  played: number;
-  history: { t: number; rating: number }[];
+  /** Finished levels, first to last. */
+  levels: { misses: number }[];
+  /** The level in progress, kept so leaving halfway loses nothing. */
+  current: LevelState | null;
   solved: string[];
   /** Mistakes per analysed game URL, newest first. */
   games: { url: string; mistakes: Mistake[] }[];
@@ -17,7 +20,8 @@ const LAST = 'chess-coach:last';
 export function loadProfile(username: string): Profile | null {
   try {
     const raw = localStorage.getItem(key(username));
-    return raw ? JSON.parse(raw) : null;
+    // Defaults cover profiles saved before levels existed.
+    return raw ? { levels: [], current: null, ...JSON.parse(raw) } : null;
   } catch {
     return null;
   }

@@ -7,7 +7,6 @@ import '@fontsource/assistant/hebrew-600.css';
 import '@fontsource/assistant/latin-400.css';
 import '@fontsource/assistant/latin-600.css';
 import './style.css';
-import { Chess } from 'chess.js';
 import { analyzeGame, type Mistake } from './analyze';
 import { Board } from './board';
 import { ChessComError, fetchRecentGames, type Color, type FetchErrorKind, type Game } from './chesscom';
@@ -16,7 +15,7 @@ import { PuzzleRun } from './puzzle';
 import { loadTheme } from './puzzles';
 import { lastUsername, loadProfile, saveProfile, type Profile } from './storage';
 import type { Theme } from './themes';
-import { buildSession, countThemes, startingRating, updateRating, type Puzzle } from './training';
+import { answer, buildLevel, countThemes, LEVEL_SIZE, nextRating, startingRating } from './training';
 
 const LIMIT = 50;
 const NAMES: Record<Theme, string> = {
@@ -71,7 +70,7 @@ function home(error = '', busy = false) {
   app.replaceChildren(h('main', { className: 'table' }, b.el,
     h('section', { className: 'sheet' },
       h('h1', {}, 'חידות מתוך הטעויות שלך'),
-      h('p', { className: 'lead' }, `ננתח את ${LIMIT} המשחקים האחרונים שלך, נמצא על מה הולכות הנקודות, ונבחר חידות באותם נושאים וברמה שלך.`),
+      h('p', { className: 'lead' }, `ננתח את ${LIMIT} המשחקים האחרונים שלך, נמצא על מה הולכות הנקודות, ונבנה לך שלבים של ${LEVEL_SIZE} חידות באותם נושאים. כל שלב קשה קצת יותר מהקודם.`),
       form)));
   if (!error && !busy) input.focus();
 }
@@ -101,7 +100,7 @@ async function start(name: string) {
   const rating = mainRating(games);
   const old = loadProfile(username);
   profile = old ?? {
-    username, chesscomRating: rating, puzzleRating: startingRating(rating), played: 0, history: [], solved: [], games: [],
+    username, chesscomRating: rating, puzzleRating: startingRating(rating), levels: [], current: null, solved: [], games: [],
   };
   profile.chesscomRating = rating;
   const known = new Map(profile.games.map((g) => [g.url, g]));
@@ -163,6 +162,7 @@ function dashboard() {
   const mistakes = allMistakes();
   const counts = countThemes(mistakes).sort((a, b) => Number(a[0] === 'other') - Number(b[0] === 'other'));
   const max = Math.max(1, ...counts.map((c) => c[1]));
+  const weakest = counts.filter(([t]) => t !== 'other').slice(0, 2).map(([t]) => NAMES[t]);
   const working = progress.done < progress.total && !progress.error;
   const example = selected && mistakes.filter((x) => x.theme === selected).sort((a, b) => b.drop - a.drop)[0];
   const focused = (document.activeElement as HTMLElement | null)?.dataset?.theme;
@@ -193,36 +193,76 @@ function dashboard() {
     example && h('p', { className: 'example' },
       'על הלוח: מה שיחקת ', h('b', { className: 'red' }, 'באדום'), ' ומה היה עדיף ', h('b', { className: 'green' }, 'בירוק'), ', מול ',
       h('bdi', {}, example.opponent), '. ', h('a', { href: example.gameUrl, target: '_blank', rel: 'noopener' }, 'למשחק המלא')),
-    h('button', { className: 'primary big', disabled: !profile.games.length, onclick: train }, 'התחל אימון: 10 חידות'),
+    h('h2', {}, 'השלבים שלך'),
+    path(),
+    weakest.length > 0 && h('p', { className: 'note' }, `החידות נבחרות לפי החולשות שלך, בעיקר: ${weakest.join(', ')}.`),
+    h('button', { className: 'primary big', disabled: !profile.games.length, onclick: play },
+      `${profile.current ? 'המשך את' : 'התחל את'} שלב ${levelNumber()}`),
     working && !!profile.games.length && h('p', { className: 'note' }, 'אפשר להתחיל כבר עכשיו. הניתוח ימשיך ברקע.'));
   if (focused) panel.querySelector<HTMLElement>(`[data-theme="${focused}"]`)?.focus();
 }
 
-async function train() {
-  inTraining = true;
-  let session: Puzzle[];
-  try {
-    session = await buildSession(allMistakes(), profile.puzzleRating, new Set(profile.solved), loadTheme);
-  } catch {
-    session = [];
-  }
-  if (!session.length) {
-    inTraining = false;
-    progress.error = 'מאגר החידות לא נטען. כדאי לבדוק את האינטרנט ולנסות שוב.';
-    return dashboard();
-  }
-  const before = profile.puzzleRating;
-  const results: { puzzle: Puzzle; ok: boolean }[] = [];
-  const next = () => {
-    if (results.length < session.length) puzzle(session[results.length], results, session.length, next);
-    else summary(results, before);
-  };
-  next();
+const levelNumber = () => profile.levels.length + 1;
+
+/** The trail of levels: recent ones ticked off, the current one, and what comes next. */
+function path(): HTMLElement {
+  const now = levelNumber();
+  const first = Math.max(1, now - 3);
+  return h('ol', { className: 'path', start: first }, ...Array.from({ length: 6 }, (_, i) => {
+    const n = first + i;
+    const state = n < now ? 'done' : n === now ? 'now' : 'next';
+    const li = h('li', { className: state }, h('span', { 'aria-hidden': 'true' }, state === 'done' ? '✓' : String(n)), h('small', {}, `שלב ${n}`));
+    li.setAttribute('aria-label', `שלב ${n}, ${{ done: 'הושלם', now: 'השלב הנוכחי', next: 'עדיין נעול' }[state]}`);
+    return li;
+  }));
 }
 
-function puzzle(p: Puzzle, results: { puzzle: Puzzle; ok: boolean }[], total: number, next: () => void) {
+async function play() {
+  inTraining = true;
+  if (!profile.current) {
+    const mine = run;
+    try {
+      const queue = await buildLevel(allMistakes(), profile.puzzleRating, new Set(profile.solved), loadTheme);
+      if (mine !== run) return;
+      if (!queue.length) throw new Error('no puzzles');
+      profile.current = { queue, done: 0, misses: 0, themes: queue.map((p) => p.theme) };
+      save();
+    } catch {
+      if (mine !== run) return;
+      inTraining = false;
+      progress.error = 'מאגר החידות לא נטען. כדאי לבדוק את האינטרנט ולנסות שוב.';
+      return dashboard();
+    }
+  }
+  puzzle();
+}
+
+function completeLevel() {
+  const { misses, themes } = profile.current!;
+  const n = levelNumber();
+  const before = profile.puzzleRating;
+  profile.puzzleRating = nextRating(before, misses);
+  profile.levels.push({ misses });
+  profile.current = null;
+  save();
+  const go = h('button', { className: 'primary big', onclick: play }, `התחל את שלב ${n + 1}`);
+  setPanel(
+    h('header', { className: 'who' }, h('h1', {}, `שלב ${n} הושלם`)),
+    path(),
+    h('p', { className: 'lead' }, misses ? `פתרת את כל החידות, עם ${misses === 1 ? 'טעות אחת' : `${misses} טעויות`} בדרך.` : 'פתרת את כל החידות בלי אף טעות.'),
+    h('p', {}, `תרגלת: ${[...new Set(themes)].map((t) => `${NAMES[t]} (${themes.filter((x) => x === t).length})`).join(', ')}.`),
+    h('p', {}, profile.puzzleRating > before
+      ? `הרמה עולה מ-${before} ל-${profile.puzzleRating}.`
+      : 'הגעת לרמה הגבוהה ביותר במאגר.'),
+    go, h('button', { onclick: leave }, 'חזרה לניתוח'));
+  go.focus();
+}
+
+function puzzle() {
+  const p = profile.current!.queue[0];
   const state = new PuzzleRun(p);
   const side = state.chess.turn();
+  const turn = side === 'w' ? 'תור הלבן' : 'תור השחור';
   let last = p.lead;
   let token = 0;
   const status = h('p', { className: 'status', role: 'status' });
@@ -230,17 +270,14 @@ function puzzle(p: Puzzle, results: { puzzle: Puzzle; ok: boolean }[], total: nu
 
   const finish = () => {
     const ok = !state.failed;
-    if (p.source === 'lichess') profile.puzzleRating = updateRating(profile.puzzleRating, p.rating, ok, profile.played);
-    profile.played++;
     if (ok) profile.solved.push(p.id);
-    profile.history.push({ t: Date.now(), rating: profile.puzzleRating });
+    const level = (profile.current = answer(profile.current!, ok));
     save();
-    results.push({ puzzle: p, ok });
     status.className = `status ${ok ? 'good' : 'bad'}`;
-    status.textContent = ok ? `נכון. הנושא: ${NAMES[p.theme]}.` : `זה הפתרון. הנושא: ${NAMES[p.theme]}. החידה תחזור באימון אחר.`;
-    const go = h('button', { className: 'primary', onclick: next }, results.length < total ? 'לחידה הבאה' : 'סיים אימון');
+    status.textContent = ok ? `נכון. הנושא: ${NAMES[p.theme]}.` : `זה הפתרון. הנושא: ${NAMES[p.theme]}. החידה תחזור בסוף השלב.`;
+    const go = h('button', { className: 'primary', onclick: level.queue.length ? puzzle : completeLevel }, level.queue.length ? 'לחידה הבאה' : 'סיים את השלב');
     actions.replaceChildren(go, h('a', { href: p.link, target: '_blank', rel: 'noopener' }, p.source === 'own' ? 'למשחק המלא' : 'החידה ב-Lichess'));
-    marks.replaceWith((marks = tally(results, total)));
+    marks.replaceWith((marks = tally()));
     go.focus();
   };
   const ready = () => board.play(state.chess, side, last, onMove);
@@ -282,18 +319,18 @@ function puzzle(p: Puzzle, results: { puzzle: Puzzle; ok: boolean }[], total: nu
     step();
   };
 
-  let marks = tally(results, total);
+  let marks = tally();
   actions.append(
     h('button', { onclick: hint }, 'רמז'),
     h('button', { onclick: reveal }, 'הצג פתרון'));
   setPanel(
     h('header', { className: 'who' },
-      h('h1', {}, side === 'w' ? 'תור הלבן' : 'תור השחור'),
-      h('button', { className: 'quiet', onclick: leave }, 'צא מהאימון')),
+      h('h1', {}, `שלב ${levelNumber()}`),
+      h('button', { className: 'quiet', onclick: leave }, 'צא מהשלב')),
     marks,
     h('p', { className: 'lead' }, p.source === 'own'
-      ? h('span', {}, 'מהמשחק שלך מול ', h('bdi', {}, p.opponent ?? ''), '. מה היה המהלך הנכון?')
-      : 'מצא את המהלך הטוב ביותר.'),
+      ? h('span', {}, 'מהמשחק שלך מול ', h('bdi', {}, p.opponent ?? ''), `. ${turn}, מה היה המהלך הנכון?`)
+      : `${turn}. מצא את המהלך הטוב ביותר.`),
     status, actions);
   ready();
 }
@@ -303,28 +340,13 @@ function leave() {
   showExample(selected ?? countThemes(allMistakes())[0]?.[0] ?? null);
 }
 
-function tally(results: { ok: boolean }[], total: number): HTMLElement {
-  const el = h('ol', { className: 'tally' }, ...Array.from({ length: total }, (_, i) => {
-    const r = results[i];
-    return h('li', { className: r ? (r.ok ? 'ok' : 'miss') : i === results.length ? 'now' : '' }, r ? (r.ok ? '✓' : '✗') : String(i + 1));
-  }));
-  el.setAttribute('aria-label', `${results.length} מתוך ${total} חידות הושלמו`);
+function tally(): HTMLElement {
+  const { done, queue } = profile.current!;
+  const total = done + queue.length;
+  const el = h('ol', { className: 'tally' }, ...Array.from({ length: total }, (_, i) =>
+    h('li', { className: i < done ? 'ok' : i === done ? 'now' : '' }, i < done ? '✓' : String(i + 1))));
+  el.setAttribute('aria-label', `נפתרו ${done} מתוך ${total} חידות`);
   return el;
-}
-
-function summary(results: { puzzle: Puzzle; ok: boolean }[], before: number) {
-  const ok = results.filter((r) => r.ok).length;
-  const diff = profile.puzzleRating - before;
-  const missed = [...new Set(results.filter((r) => !r.ok).map((r) => NAMES[r.puzzle.theme]))];
-  const again = h('button', { className: 'primary', onclick: train }, 'עוד 10 חידות');
-  setPanel(
-    h('header', { className: 'who' }, h('h1', {}, `פתרת ${ok} מתוך ${results.length}`)),
-    tally(results, results.length),
-    h('p', { className: 'lead' }, 'רמת החידות שלך: ', String(profile.puzzleRating), ' (', h('bdi', { dir: 'ltr' }, `${diff >= 0 ? '+' : ''}${diff}`), ')'),
-    missed.length ? h('p', {}, `כדאי לחזור על: ${missed.join(', ')}.`) : null,
-    h('div', { className: 'row' }, again, h('button', { onclick: leave }, 'חזרה לניתוח')));
-  board.show(new Chess().fen(), 'w');
-  again.focus();
 }
 
 home();

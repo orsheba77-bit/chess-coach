@@ -7,7 +7,7 @@ import { Engine, parseInfo, winPercent } from '../src/engine';
 import { PuzzleRun } from '../src/puzzle';
 import { rowToPuzzle } from '../src/puzzles';
 import { detectTactic, endgameTheme, pinnedSquares } from '../src/themes';
-import { allocate, buildSession, updateRating, type Puzzle, type Trainable } from '../src/training';
+import { answer, buildLevel, nextRating, pickThemes, type Puzzle, type Trainable } from '../src/training';
 
 const pgn = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 Bc5 5. O-O O-O 6. c3 d6 *';
 const raw = (over = {}) => ({
@@ -81,29 +81,38 @@ const mistake = (over: Partial<Mistake> = {}): Mistake => ({
 const pool = async (theme: Trainable): Promise<Puzzle[]> =>
   Array.from({ length: 200 }, (_, i) => ({ id: `${theme}${i}`, fen: '', moves: [], rating: 500 + i * 10, theme, source: 'lichess', link: '' }));
 
-describe('training', () => {
-  it('gives weaker themes more slots', () => {
-    const a = allocate([...Array(6).fill(mistake()), ...Array(3).fill(mistake({ theme: 'pin' })), mistake({ theme: 'other' })], 9);
-    expect(Object.fromEntries(a)).toEqual({ fork: 6, pin: 3 });
+describe('levels', () => {
+  it('draws weak themes in proportion, never the unnamed ones', () => {
+    const list = [...Array(3).fill(mistake()), mistake({ theme: 'pin' }), mistake({ theme: 'other' })];
+    let i = 0;
+    const themes = pickThemes(list, 100, () => (i++ % 100) / 100);
+    expect(themes.filter((t) => t === 'fork')).toHaveLength(75);
+    expect(themes.filter((t) => t === 'pin')).toHaveLength(25);
   });
-  it('builds 10 distinct unsolved puzzles near the level, including own games', async () => {
+  it('builds 5 distinct unsolved puzzles near the level, one from own games', async () => {
     const own = Array.from({ length: 5 }, (_, ply) => mistake({ ply, puzzle: true }));
-    const s = await buildSession(own, 1000, new Set(['fork50', 'own:g#0']), pool);
-    expect(new Set(s.map((p) => p.id)).size).toBe(10);
-    expect(s.filter((p) => p.source === 'own')).toHaveLength(3);
-    expect(s.some((p) => ['fork50', 'own:g#0'].includes(p.id))).toBe(false);
-    expect(s.every((p) => Math.abs(p.rating - 1000) <= 250)).toBe(true);
+    const l = await buildLevel(own, 1000, new Set(['fork50', 'own:g#0']), pool);
+    expect(new Set(l.map((p) => p.id)).size).toBe(5);
+    expect(l.filter((p) => p.source === 'own')).toHaveLength(1);
+    expect(l.some((p) => ['fork50', 'own:g#0'].includes(p.id))).toBe(false);
+    expect(l.every((p) => Math.abs(p.rating - 1000) <= 250)).toBe(true);
   });
-  it('still builds a session without any mistakes', async () => {
-    expect(await buildSession([], 1000, new Set(), pool)).toHaveLength(10);
+  it('builds a level without any mistakes', async () => {
+    expect(await buildLevel([], 1000, new Set(), pool)).toHaveLength(5);
   });
-  it('fills up when the weak theme has few puzzles', async () => {
-    const s = await buildSession([mistake()], 1000, new Set(), async (t) => (t === 'fork' ? (await pool(t)).slice(0, 2) : pool(t)));
-    expect(s).toHaveLength(10);
+  it('fills up when the weak theme runs out', async () => {
+    expect(await buildLevel([mistake()], 1000, new Set(), async (t) => (t === 'fork' ? (await pool(t)).slice(0, 2) : pool(t)))).toHaveLength(5);
   });
-  it('moves the level with results', () => {
-    expect(updateRating(1000, 1000, true, 0)).toBe(1030);
-    expect(updateRating(1000, 1000, false, 100)).toBe(992);
+  it('always gets harder, more so after a clean level', () => {
+    expect([0, 1, 9].map((m) => nextRating(1000, m))).toEqual([1040, 1025, 1010]);
+    expect(nextRating(2790, 0)).toBe(2800);
+  });
+  it('brings a missed puzzle back at the end, so the level ends only when all are solved', async () => {
+    const [a, b] = await pool('fork');
+    let l = answer({ queue: [a, b], done: 0, misses: 0, themes: [] }, false);
+    expect(l).toEqual({ queue: [b, a], done: 0, misses: 1, themes: [] });
+    l = answer(answer(l, true), true);
+    expect(l).toEqual({ queue: [], done: 2, misses: 1, themes: [] });
   });
 });
 
