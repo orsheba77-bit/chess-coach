@@ -38,6 +38,12 @@ export class Board {
       lastMove: last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined,
     });
     this.cg.setAutoShapes(arrows.map(([u, brush]) => ({ orig: u.slice(0, 2) as Key, dest: u.length > 2 ? (u.slice(2, 4) as Key) : undefined, brush })));
+    // After a flip, a redraw still queued for the replaced DOM can mark the arrows as
+    // already drawn. This runs after it and draws them on the live board.
+    requestAnimationFrame(() => {
+      this.cg.state.drawable.prevSvgHash = '';
+      this.cg.state.dom.redrawNow();
+    });
   }
 
   /** Lets the side to move play; `onMove` gets UCI. */
