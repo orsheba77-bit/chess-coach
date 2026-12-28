@@ -33,7 +33,7 @@ button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
 
 /* Board */
-.board { position: relative; width: 100%; aspect-ratio: 1; }
+.board { position: relative; width: 100%; aspect-ratio: 1; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .board > div:first-child { position: absolute; inset: 0; }
 cg-board { background: repeating-conic-gradient(var(--vinyl) 0 25%, var(--ivory) 0 50%) 0 0 / 25% 25%; }
 cg-container coords { color: #17271f; font-size: 11px; font-weight: 600; opacity: 1; }
@@ -42,6 +42,16 @@ cg-board square.selected { background: rgba(50, 90, 210, .5); }
 cg-board square.move-dest { background: radial-gradient(rgba(15, 35, 100, .5) 20%, transparent 21%); cursor: pointer; }
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0 78%, rgba(15, 35, 100, .5) 79%); }
 cg-board square.check { background: radial-gradient(rgba(225, 30, 40, .9), rgba(225, 30, 40, 0) 75%); }
+.marks { position: absolute; inset: 0; z-index: 15; pointer-events: none; }
+.marks svg { display: block; width: 100%; height: 100%; }
+.drawing .marks { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.marks .orange { --c: #ffaa00; } .marks .green { --c: #7cb82f; } .marks .red { --c: #e5493a; } .marks .blue { --c: #48c1f9; }
+.marks .mark { fill: var(--c); opacity: .62; }
+.marks .arrow { opacity: .82; fill: var(--c); }
+.marks polyline { fill: none; stroke: var(--c); stroke-width: .22; stroke-linejoin: miter; }
+.draw-tools button { display: none; }
+.draw-tools [aria-pressed=true] { background: #ffaa00; border-color: #ffaa00; color: #14241c; }
+@media (pointer: coarse) { .draw-tools button { display: inline-flex; } .draw-tools .note { display: none; } }
 .promo { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; gap: .5rem; background: rgba(10, 30, 20, .6); }
 .promo button { font-size: 2.5rem; line-height: 1; width: 4rem; height: 4rem; padding: 0; background: var(--surface); }
 

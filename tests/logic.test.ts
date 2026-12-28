@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzeGame, type Mistake } from '../src/analyze';
 import { fetchRecentGames, type Game } from '../src/chesscom';
 import { Engine, parseInfo, winPercent } from '../src/engine';
+import { centre, shaft, squareAt, toggleMark } from '../src/marks';
 import { PuzzleRun } from '../src/puzzle';
 import { rowToPuzzle } from '../src/puzzles';
 import { detectTactic, endgameTheme, pinnedSquares } from '../src/themes';
@@ -153,4 +154,27 @@ describe('analysis with the real engine', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ ply: 5, played: 'g8f6', theme: 'mate' });
   }, 30_000);
+});
+
+describe('drawn marks', () => {
+  it('maps squares both ways from either side', () => {
+    for (const side of ['w', 'b'] as const)
+      for (const sq of ['a1', 'e4', 'h8', 'b7']) {
+        const [x, y] = centre(sq, side);
+        expect(squareAt(x / 8, y / 8, side)).toBe(sq);
+      }
+    expect(centre('a1', 'w')).toEqual([0.5, 7.5]);
+    expect(squareAt(1.01, 0.5, 'w')).toBeNull();
+  });
+  it('bends only for knight moves, long leg first', () => {
+    const path = shaft(centre('g1', 'w'), centre('f3', 'w'));
+    expect(path).toHaveLength(3);
+    expect(path[1]).toEqual(centre('g3', 'w'));
+    expect(shaft(centre('a1', 'w'), centre('h8', 'w'))).toHaveLength(2);
+  });
+  it('removes a repeated mark and recolours a different one', () => {
+    const m = { from: 'e2', to: 'e4', tint: 'orange' } as const;
+    expect(toggleMark([m], { ...m })).toEqual([]);
+    expect(toggleMark([m], { ...m, tint: 'green' })).toEqual([{ ...m, tint: 'green' }]);
+  });
 });

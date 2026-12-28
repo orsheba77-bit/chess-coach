@@ -12,6 +12,7 @@ import { analyzeGame, type Mistake } from './analyze';
 import { Board } from './board';
 import { ChessComError, fetchRecentGames, type Color, type FetchErrorKind, type Game } from './chesscom';
 import { browserEngine } from './engine';
+import type { Mark, Tint } from './marks';
 import { PuzzleRun } from './puzzle';
 import { loadTheme } from './puzzles';
 import { lastUsername, loadProfile, saveProfile, type Profile } from './storage';
@@ -46,6 +47,7 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round"/>',
   train: '<path d="M4 4h8v8H4zM12 12h8v8h-8z"/><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="2"/>',
   mistakes: '<path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM16 16l5 5" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round"/>',
+  draw: '<path d="M5 19L18 6M9 5h10v10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
   hint: '<path d="M12 3a6 6 0 0 0-3.500 10.900V16h7v-2.100A6 6 0 0 0 12 3zM9 18h6v2.500H9z"/>',
 };
 function icon(name: keyof typeof ICONS): Element {
@@ -70,7 +72,8 @@ const save = () => { storageOk = saveProfile(profile); };
 const allMistakes = (): Mistake[] => profile.games.flatMap((g) => g.mistakes);
 const working = () => progress.done < progress.total && !progress.error;
 const sideOf = (fen: string) => fen.split(' ')[1] as Color;
-const showMistake = (m: Mistake) => board.show(m.fen, sideOf(m.fen), undefined, [[m.played, 'red'], [m.best, 'green']]);
+const arrow = (uci: string, tint: Tint): Mark => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), tint });
+const showMistake = (m: Mistake) => board.show(m.fen, sideOf(m.fen), undefined, [arrow(m.played, 'red'), arrow(m.best, 'green')]);
 const san = (fen: string, uci: string) => new Chess(fen).move(uciToMove(uci)).san;
 
 /** The frame around the two main screens. */
@@ -181,7 +184,7 @@ async function analyseAll(todo: Game[], order: string[], mine: number) {
         const mistakes = await analyzeGame(g, engine, (fen, move, bad) => {
           if (mine !== run) throw new Error('stopped');
           // Only one lane drives the board, otherwise it would flicker between games.
-          if (index === 0 && view === 'train') board.show(fen, g.color, move.join(''), bad ? [[move[1], 'red']] : []);
+          if (index === 0 && view === 'train') board.show(fen, g.color, move.join(''), bad ? [{ from: move[1], tint: 'red' }] : []);
         });
         if (mine !== run) return;
         profile.games.push({ url: g.url, mistakes });
@@ -283,8 +286,20 @@ function mistakes() {
       h('div', { className: 'pager' },
         h('button', { id: 'prev', disabled: cursor === 0, onclick: step(-1) }, 'הקודמת'),
         h('bdi', {}, `${cursor + 1} / ${list.length}`),
-        h('button', { id: 'following', disabled: cursor === list.length - 1, onclick: step(1) }, 'הבאה')))));
+        h('button', { id: 'following', disabled: cursor === list.length - 1, onclick: step(1) }, 'הבאה')),
+      drawTools())));
   showMistake(m);
+}
+
+/** How to draw on the board: a tip for a mouse, a switch for a touch screen. */
+function drawTools(): HTMLElement {
+  board.drawing = false;
+  const toggle = h('button', {}, icon('draw'), 'צייר חצים');
+  const sync = () => toggle.setAttribute('aria-pressed', String(board.drawing));
+  toggle.onclick = () => { board.drawing = !board.drawing; sync(); };
+  sync();
+  return h('div', { className: 'draw-tools' }, toggle,
+    h('p', { className: 'note' }, 'גרירה עם הכפתור הימני מציירת חץ, ולחיצה ימנית מסמנת משבצת.'));
 }
 
 const levelNumber = () => profile.levels.length + 1;
@@ -393,7 +408,7 @@ function puzzle() {
   const hint = () => {
     token++;
     state.failed = true;
-    board.play(state.chess, side, last, onMove, [[state.expected.slice(0, 2), 'blue']]);
+    board.play(state.chess, side, last, onMove, [{ from: state.expected.slice(0, 2), tint: 'blue' }]);
     status.className = 'status';
     status.textContent = `הכלי שצריך לזוז עומד על ${state.expected.slice(0, 2)}.`;
   };
@@ -425,7 +440,7 @@ function puzzle() {
         h('p', { className: 'lead' }, p.source === 'own'
           ? h('span', {}, 'מהמשחק שלך מול ', h('bdi', {}, p.opponent ?? ''), '. מה היה המהלך הנכון?')
           : 'מצא את המהלך הטוב ביותר.'),
-        status, actions)));
+        status, actions, drawTools())));
   ready();
 }
 
