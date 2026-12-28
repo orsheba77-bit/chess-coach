@@ -25,7 +25,7 @@ a { color: var(--pen); }
 .board { grid-column: 2; grid-row: 1; place-self: center; position: relative; width: min(calc(100% - 4rem), calc(100dvh - 4rem), 46rem); aspect-ratio: 1; }
 .board > div:first-child { position: absolute; inset: 0; }
 cg-board { background: repeating-conic-gradient(var(--vinyl) 0 25%, var(--ivory) 0 50%) 0 0 / 25% 25%; outline: .5rem solid var(--ivory); }
-cg-container coords { font-size: 11px; font-weight: 600; opacity: 1; }
+cg-container coords { color: #17271f; font-size: 11px; font-weight: 600; opacity: 1; }
 cg-board square.last-move { background: rgba(240, 200, 60, .5); }
 cg-board square.selected { background: rgba(50, 90, 210, .5); }
 cg-board square.move-dest { background: radial-gradient(rgba(15, 35, 100, .5) 20%, transparent 21%); cursor: pointer; }

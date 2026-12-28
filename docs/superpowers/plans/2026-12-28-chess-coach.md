@@ -16,10 +16,10 @@ Hebrew RTL UI, board LTR. No server, no login. Last 50 games. 10 puzzles a sessi
 - Repeat visit: analysed games are not re-analysed.
 
 ## Tasks
-- [ ] 1. `src/chesscom.ts` fetchRecentGames(username, limit, fetchFn): Game[]
-- [ ] 2. `src/themes.ts` detectTactic, endgameTheme, classifyMistake
-- [ ] 3. `src/engine.ts` Engine.evaluate; `src/analyze.ts` analyzeGame
-- [ ] 4. `scripts/build-puzzles.mjs`; `src/training.ts` buildSession, updateRating
-- [ ] 5. `src/puzzle.ts` PuzzleRun state machine
-- [ ] 6. `src/storage.ts`, UI, styles
-- [ ] 7. Browser run with real engine and mocked Chess.com; then real data
+- [x] 1. `src/chesscom.ts` fetchRecentGames(username, limit, fetchFn): Game[]
+- [x] 2. `src/themes.ts` detectTactic, endgameTheme, classifyMistake
+- [x] 3. `src/engine.ts` Engine.evaluate; `src/analyze.ts` analyzeGame
+- [x] 4. `scripts/build-puzzles.mjs`; `src/training.ts` buildSession, updateRating
+- [x] 5. `src/puzzle.ts` PuzzleRun state machine
+- [x] 6. `src/storage.ts`, UI, styles
+- [x] 7. Browser run with real engine and mocked Chess.com; then real data
