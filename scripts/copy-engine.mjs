@@ -1,0 +1,4 @@
+import { cpSync, mkdirSync } from 'node:fs';
+mkdirSync('public/engine', { recursive: true });
+for (const ext of ['js', 'wasm'])
+  cpSync(`node_modules/stockfish/bin/stockfish-19-lite-single.${ext}`, `public/engine/stockfish.${ext}`);
